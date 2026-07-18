@@ -1,0 +1,192 @@
+// InternLoom Database Schema
+// This file defines the complete ER diagram and serves as the single source of truth
+// for all database models, relationships, constraints, and enums.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS (SQLite doesn't support native enums — enforced at application layer)
+// Role: STUDENT | COMPANY | ADMIN
+// JobStatus: DRAFT | ACTIVE | CLOSED
+// ApplicationStatus: SUBMITTED | UNDER_REVIEW | SHORTLISTED | ACCEPTED | REJECTED | WITHDRAWN
+// NotificationType: APPLICATION_STATUS | NEW_MATCH | SHORTLISTED | PROFILE_REMINDER | JOB_CLOSED
+// ============================================================================
+
+// ─── Users ──────────────────────────────────────────────────────────────────
+// Central auth table. Every student/company has exactly one user record.
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  password      String   // bcrypt hashed
+  role          String   // STUDENT | COMPANY | ADMIN
+  isVerified    Boolean  @default(false)
+  otpCode       String?  // 6-digit OTP for email verification
+  otpExpiresAt  DateTime?
+  refreshToken  String?  // Stored hashed refresh token
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  student       Student?
+  company       Company?
+  notifications Notification[]
+  auditLogs     AuditLog[]
+
+  @@index([email])
+  @@index([role])
+}
+
+// ─── Student Profile ────────────────────────────────────────────────────────
+// One-to-one with User (role=STUDENT). Skills stored as JSON string array.
+model Student {
+  id              String   @id @default(uuid())
+  userId          String   @unique
+  name            String
+  college         String?
+  branch          String?
+  graduationYear  Int?
+  cgpa            Float?
+  skills          String   @default("[]")  // JSON array: ["Python","React","Node.js"]
+  resumeUrl       String?
+  bio             String?
+  location        String?
+  preferences     String   @default("{}") // JSON: { "preferredLocations": [], "minStipend": 0, "remoteOnly": false }
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applications    Application[]
+
+  @@index([userId])
+  @@index([location])
+  @@index([graduationYear])
+}
+
+// ─── Company Profile ────────────────────────────────────────────────────────
+// One-to-one with User (role=COMPANY).
+model Company {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  name        String
+  industry    String?
+  website     String?
+  location    String?
+  description String?
+  logoUrl     String?
+  size        String?  // STARTUP | SMALL | MEDIUM | LARGE | ENTERPRISE
+  foundedYear Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobs        Job[]
+
+  @@index([userId])
+  @@index([industry])
+  @@index([location])
+}
+
+// ─── Job Listing ────────────────────────────────────────────────────────────
+// Lifecycle: DRAFT → ACTIVE → CLOSED (strict state machine)
+model Job {
+  id              String   @id @default(uuid())
+  companyId       String
+  title           String
+  description     String
+  requirements    String?  // Free text
+  skillsRequired  String   @default("[]") // JSON array: ["Python","SQL"]
+  experienceLevel String?  // INTERN | JUNIOR | MID | SENIOR
+  location        String?
+  isRemote        Boolean  @default(false)
+  stipend         Float?
+  deadline        DateTime?
+  maxApplicants   Int?
+  currentApplicants Int    @default(0)
+  status          String   @default("DRAFT") // DRAFT | ACTIVE | CLOSED
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  company         Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  applications    Application[]
+
+  @@index([companyId])
+  @@index([status])
+  @@index([location])
+  @@index([deadline])
+}
+
+// ─── Application ────────────────────────────────────────────────────────────
+// Unique constraint: one student can apply to one job only once.
+// Lifecycle: SUBMITTED → UNDER_REVIEW → SHORTLISTED → ACCEPTED/REJECTED
+// WITHDRAWN can happen from any state (by student).
+model Application {
+  id          String   @id @default(uuid())
+  studentId   String
+  jobId       String
+  status      String   @default("SUBMITTED") // SUBMITTED | UNDER_REVIEW | SHORTLISTED | ACCEPTED | REJECTED | WITHDRAWN
+  coverLetter String?
+  appliedAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  student     Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  job         Job     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, jobId]) // Duplicate prevention
+  @@index([studentId])
+  @@index([jobId])
+  @@index([status])
+}
+
+// ─── Notification ───────────────────────────────────────────────────────────
+// Read-only log. Users can only mark as read, never edit content.
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  type      String   // APPLICATION_STATUS | NEW_MATCH | SHORTLISTED | PROFILE_REMINDER | JOB_CLOSED
+  title     String
+  message   String
+  metadata  String   @default("{}") // JSON: { jobId, applicationId, matchScore, etc. }
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  // Relations
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+  @@index([type])
+  @@index([createdAt])
+}
+
+// ─── Audit Log (Bonus) ─────────────────────────────────────────────────────
+// Immutable log of every CRUD action for compliance/debugging.
+model AuditLog {
+  id          String   @id @default(uuid())
+  userId      String?
+  action      String   // CREATE | UPDATE | DELETE
+  entity      String   // User | Student | Company | Job | Application
+  entityId    String
+  before      String?  // JSON snapshot before change
+  after       String?  // JSON snapshot after change
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  // Relations
+  user        User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([entity])
+  @@index([entityId])
+  @@index([createdAt])
+}

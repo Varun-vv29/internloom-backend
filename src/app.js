@@ -1,0 +1,61 @@
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const morgan = require('morgan');
+
+const errorHandler = require('./middleware/errorHandler');
+const rateLimiter = require('./middleware/rateLimiter');
+const ApiError = require('./utils/ApiError');
+
+// Route imports
+const authRoutes = require('./modules/auth/auth.routes');
+const studentRoutes = require('./modules/student/student.routes');
+const companyRoutes = require('./modules/company/company.routes');
+const jobRoutes = require('./modules/job/job.routes');
+const matchingRoutes = require('./modules/matching/matching.routes');
+const applicationRoutes = require('./modules/application/application.routes');
+const notificationRoutes = require('./modules/notification/notification.routes');
+const dashboardRoutes = require('./modules/dashboard/dashboard.routes');
+
+const app = express();
+
+// ─── Global Middleware ──────────────────────────────────────────────────────
+app.use(helmet());                          // Security headers
+app.use(cors());                            // CORS
+app.use(express.json({ limit: '10mb' }));   // JSON body parser
+app.use(express.urlencoded({ extended: true }));
+app.use(morgan('dev'));                      // Request logging
+app.use(rateLimiter);                       // Rate limiting (Bonus A)
+
+// ─── Health Check ───────────────────────────────────────────────────────────
+app.get('/api/health', (req, res) => {
+  res.json({
+    success: true,
+    message: 'InternLoom API is running',
+    data: {
+      version: '1.0.0',
+      timestamp: new Date().toISOString(),
+      uptime: process.uptime(),
+    },
+  });
+});
+
+// ─── API Routes ─────────────────────────────────────────────────────────────
+app.use('/api/auth', authRoutes);
+app.use('/api/students', studentRoutes);
+app.use('/api/companies', companyRoutes);
+app.use('/api/jobs', jobRoutes);
+app.use('/api/matching', matchingRoutes);
+app.use('/api/applications', applicationRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/dashboard', dashboardRoutes);
+
+// ─── 404 Handler ────────────────────────────────────────────────────────────
+app.all('*', (req, res, next) => {
+  next(ApiError.notFound(`Route ${req.method} ${req.originalUrl} not found`));
+});
+
+// ─── Global Error Handler ───────────────────────────────────────────────────
+app.use(errorHandler);
+
+module.exports = app;
