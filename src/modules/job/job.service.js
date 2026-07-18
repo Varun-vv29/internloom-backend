@@ -36,7 +36,7 @@ const getById = async (jobId) => {
       company: { select: { id: true, name: true, industry: true, location: true, logoUrl: true } },
     },
   });
-  if (!job) throw ApiError.notFound('Job not found');
+  if (!job || job.deletedAt) throw ApiError.notFound('Job not found');
 
   return { ...job, skillsRequired: JSON.parse(job.skillsRequired) };
 };
@@ -46,7 +46,7 @@ const getById = async (jobId) => {
  */
 const list = async ({ page = 1, limit = 20, status, location, isRemote, experienceLevel, minStipend, search }) => {
   const skip = (page - 1) * limit;
-  const where = {};
+  const where = { deletedAt: null };
 
   if (status) where.status = status;
   else where.status = JOB_STATUS.ACTIVE; // Default: only active jobs
@@ -83,7 +83,7 @@ const listByCompany = async (userId, query) => {
 
   const { page = 1, limit = 20, status } = query;
   const skip = (page - 1) * limit;
-  const where = { companyId: company.id };
+  const where = { companyId: company.id, deletedAt: null };
   if (status) where.status = status;
 
   const [jobs, total] = await Promise.all([
@@ -103,7 +103,7 @@ const update = async (userId, jobId, data, ipAddress) => {
   if (!company) throw ApiError.notFound('Company profile not found');
 
   const job = await prisma.job.findUnique({ where: { id: jobId } });
-  if (!job) throw ApiError.notFound('Job not found');
+  if (!job || job.deletedAt) throw ApiError.notFound('Job not found');
   if (job.companyId !== company.id) throw ApiError.forbidden('You can only update your own jobs');
   if (job.status === JOB_STATUS.CLOSED) throw ApiError.badRequest('Cannot update a closed job');
 
@@ -136,7 +136,7 @@ const updateStatus = async (userId, jobId, newStatus, ipAddress) => {
   if (!company) throw ApiError.notFound('Company profile not found');
 
   const job = await prisma.job.findUnique({ where: { id: jobId } });
-  if (!job) throw ApiError.notFound('Job not found');
+  if (!job || job.deletedAt) throw ApiError.notFound('Job not found');
   if (job.companyId !== company.id) throw ApiError.forbidden('You can only update your own jobs');
 
   // Validate state transition
@@ -173,7 +173,10 @@ const remove = async (userId, jobId, ipAddress) => {
   if (job.companyId !== company.id) throw ApiError.forbidden('You can only delete your own jobs');
   if (job.status !== JOB_STATUS.DRAFT) throw ApiError.badRequest('Only draft jobs can be deleted');
 
-  await prisma.job.delete({ where: { id: jobId } });
+  await prisma.job.update({ 
+    where: { id: jobId },
+    data: { deletedAt: new Date() }
+  });
 
   await createAuditLog({
     userId, action: 'DELETE', entity: 'Job', entityId: jobId,

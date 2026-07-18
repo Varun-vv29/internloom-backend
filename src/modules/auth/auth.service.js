@@ -131,7 +131,7 @@ const verifyOtp = async ({ email, otp }) => {
 const login = async ({ email, password }, ipAddress) => {
   const user = await prisma.user.findUnique({ where: { email } });
 
-  if (!user) {
+  if (!user || user.deletedAt) {
     throw ApiError.unauthorized('Invalid email or password');
   }
 
@@ -171,7 +171,7 @@ const refreshAccessToken = async (refreshToken) => {
     const decoded = jwt.verify(refreshToken, env.jwt.refreshSecret);
 
     const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
-    if (!user || !user.refreshToken) {
+    if (!user || user.deletedAt || !user.refreshToken) {
       throw ApiError.unauthorized('Invalid refresh token');
     }
 

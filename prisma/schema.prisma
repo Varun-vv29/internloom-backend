@@ -32,6 +32,7 @@ model User {
   refreshToken  String?  // Stored hashed refresh token
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+  deletedAt     DateTime?
 
   // Relations
   student       Student?
@@ -60,6 +61,7 @@ model Student {
   preferences     String   @default("{}") // JSON: { "preferredLocations": [], "minStipend": 0, "remoteOnly": false }
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+  deletedAt       DateTime?
 
   // Relations
   user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -85,6 +87,7 @@ model Company {
   foundedYear Int?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
 
   // Relations
   user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -114,6 +117,7 @@ model Job {
   status          String   @default("DRAFT") // DRAFT | ACTIVE | CLOSED
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+  deletedAt       DateTime?
 
   // Relations
   company         Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -137,6 +141,7 @@ model Application {
   coverLetter String?
   appliedAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
 
   // Relations
   student     Student @relation(fields: [studentId], references: [id], onDelete: Cascade)

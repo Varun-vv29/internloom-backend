@@ -1,6 +1,7 @@
 const prisma = require('../../config/database');
 const ApiError = require('../../utils/ApiError');
 const { JOB_STATUS } = require('../../utils/constants');
+const { computeCompleteness } = require('../student/student.service');
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -199,7 +200,12 @@ const matchJobsForStudent = async (userId, { page = 1, limit = 20 }) => {
   const start = (page - 1) * limit;
   const paginated = scored.slice(start, start + parseInt(limit));
 
-  return { matches: paginated, total: scored.length, page, limit };
+  const completeness = computeCompleteness(student);
+  const warning = completeness < 80 
+    ? `Warning: Your profile completeness is at ${completeness}%. Complete your profile to get more accurate match scores.`
+    : null;
+
+  return { matches: paginated, total: scored.length, page, limit, warning };
 };
 
 /**

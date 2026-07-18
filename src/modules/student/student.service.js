@@ -1,6 +1,7 @@
 const prisma = require('../../config/database');
 const ApiError = require('../../utils/ApiError');
 const { createAuditLog } = require('../../middleware/auditLog');
+const { NOTIFICATION_TYPES } = require('../../utils/constants');
 
 /**
  * Compute profile completeness score (0–100).
@@ -28,9 +29,10 @@ const computeCompleteness = (student) => {
 const getMyProfile = async (userId) => {
   const student = await prisma.student.findUnique({
     where: { userId },
+    include: { user: true }
   });
 
-  if (!student) throw ApiError.notFound('Student profile not found');
+  if (!student || student.user?.deletedAt) throw ApiError.notFound('Student profile not found');
 
   return {
     ...student,
@@ -63,7 +65,7 @@ const getById = async (studentId) => {
  */
 const list = async ({ page = 1, limit = 20, skills, location, minCgpa, college, branch }) => {
   const skip = (page - 1) * limit;
-  const where = {};
+  const where = { deletedAt: null };
 
   if (location) where.location = { contains: location };
   if (college) where.college = { contains: college };
@@ -137,7 +139,7 @@ const update = async (userId, data, ipAddress) => {
  */
 const remove = async (userId, ipAddress) => {
   const student = await prisma.student.findUnique({ where: { userId } });
-  if (!student) throw ApiError.notFound('Student profile not found');
+  if (!student || student.deletedAt) throw ApiError.notFound('Student profile not found');
 
   await createAuditLog({
     userId,
@@ -148,7 +150,54 @@ const remove = async (userId, ipAddress) => {
     ipAddress,
   });
 
-  await prisma.user.delete({ where: { id: userId } });
+  await prisma.user.update({
+    where: { id: userId },
+    data: { deletedAt: new Date() },
+  });
+  
+  await prisma.student.update({
+    where: { id: student.id },
+    data: { deletedAt: new Date() },
+  });
 };
 
-module.exports = { getMyProfile, getById, list, update, remove, computeCompleteness };
+/**
+ * Scheduled job to check and notify students with incomplete profiles.
+ * Dispatches PROFILE_REMINDER notifications if score < 80.
+ * To avoid spam, limits reminders to at most once per 24 hours per user.
+ */
+const checkAndNotifyIncompleteProfiles = async () => {
+  const students = await prisma.student.findMany();
+  
+  const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+  for (const student of students) {
+    const score = computeCompleteness(student);
+    if (score < 80) {
+      // Check for a recent reminder notification
+      const recentNotification = await prisma.notification.findFirst({
+        where: {
+          userId: student.userId,
+          type: NOTIFICATION_TYPES.PROFILE_REMINDER,
+          createdAt: {
+            gte: twentyFourHoursAgo,
+          },
+        },
+      });
+
+      if (!recentNotification) {
+        await prisma.notification.create({
+          data: {
+            userId: student.userId,
+            type: NOTIFICATION_TYPES.PROFILE_REMINDER,
+            title: 'Complete Your Profile',
+            message: `Your profile score is ${score}%. Complete it to get better matches!`,
+            metadata: JSON.stringify({ score }),
+          },
+        });
+      }
+    }
+  }
+};
+
+module.exports = { getMyProfile, getById, list, update, remove, computeCompleteness, checkAndNotifyIncompleteProfiles };
