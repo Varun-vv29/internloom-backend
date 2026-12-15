@@ -1,0 +1,60 @@
+/* ─── InternLoom tokens ──────────────────────────────────────────────────────
+   Pale grid paper, slate ink, mint for action, pink for "missing", lime for
+   attention. Square corners and dashed rails throughout; the loom is the one
+   loud element. */
+:root {
+  /* Surfaces */
+  --paper: #e9e9e9;
+  --fog: #eeeeee;
+  --sheet: rgba(255, 255, 255, 0.5);
+  --sheet-solid: #f6f6f5;
+
+  /* Ink */
+  --ink: #3d3b4f;
+  --ink-2: #555368;
+  --muted: #5c5a70; /* ≥4.5:1 on --paper */
+  --on-ink: #eeeeee;
+
+  /* Lines */
+  --line: rgba(85, 83, 104, 0.3);
+  --line-strong: rgba(85, 83, 104, 0.55);
+
+  /* Thread colours */
+  --mint: #28e99f;
+  --mint-soft: #c5ffd6;
+  --mint-ink: #0d6b47;
+  --pink: #ffcffe;
+  --pink-ink: #8a2f87;
+  --lime: #daff01;
+  --blue: #5882ff;
+  --blue-soft: #d1e5ff;
+  --blue-ink: #2443a8;
+  --coral: #ff7f59;
+  --coral-soft: #ffe0d6;
+  --danger: #b8362f;
+
+  /* Type */
+  --display: 'Anybody', 'Arial Narrow', sans-serif;
+  --sans: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'Space Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --t-xs: 0.75rem;   /* 12 */
+  --t-sm: 0.875rem;  /* 14 */
+  --t-md: 1rem;      /* 16 */
+  --t-lg: 1.125rem;  /* 18 */
+  --t-xl: 1.375rem;  /* 22 */
+  --t-2xl: 1.75rem;  /* 28 */
+  --t-3xl: 2.25rem;  /* 36 */
+  --t-4xl: 3.5rem;   /* 56 */
+
+  /* Space (4px base) */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 64px; --s9: 96px;
+
+  --shell: 1280px;
+  --gutter: clamp(20px, 4vw, 48px);
+  --nav-h: 72px;
+  --notch: 10px;
+
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --focus: 0 0 0 3px var(--paper), 0 0 0 5px var(--ink);
+}
