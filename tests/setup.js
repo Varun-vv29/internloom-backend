@@ -82,4 +82,14 @@ const loginAs = async (request, email, password = 'Password123') => {
   return res.body.data;
 };
 
-module.exports = { app, prisma, testUsers, setupTestData, loginAs };
+/**
+ * Register through the API and verify the email with the returned OTP,
+ * the way a real client does before it can sign in.
+ */
+const registerVerified = async (request, { email, password = 'Password123', role, name }) => {
+  const reg = await request.post('/api/auth/register').send({ email, password, role, name });
+  await request.post('/api/auth/verify-otp').send({ email, otp: reg.body.data.otp });
+  return reg;
+};
+
+module.exports = { app, prisma, testUsers, setupTestData, loginAs, registerVerified };

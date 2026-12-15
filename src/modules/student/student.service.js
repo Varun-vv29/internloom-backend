@@ -1,7 +1,7 @@
 const prisma = require('../../config/database');
 const ApiError = require('../../utils/ApiError');
+const { ROLES, NOTIFICATION_TYPES } = require('../../utils/constants');
 const { createAuditLog } = require('../../middleware/auditLog');
-const { NOTIFICATION_TYPES } = require('../../utils/constants');
 
 /**
  * Compute profile completeness score (0–100).
@@ -45,12 +45,15 @@ const getMyProfile = async (userId) => {
 /**
  * Get any student profile by ID (for companies viewing applicants).
  */
-const getById = async (studentId) => {
+const getById = async (studentId, viewer) => {
   const student = await prisma.student.findUnique({
     where: { id: studentId },
   });
 
-  if (!student) throw ApiError.notFound('Student profile not found');
+  if (!student || student.deletedAt) throw ApiError.notFound('Student profile not found');
+  if (viewer?.role === ROLES.STUDENT && student.userId !== viewer.id) {
+    throw ApiError.forbidden('Students can only view their own profile');
+  }
 
   return {
     ...student,
@@ -70,30 +73,32 @@ const list = async ({ page = 1, limit = 20, skills, location, minCgpa, college, 
   if (location) where.location = { contains: location };
   if (college) where.college = { contains: college };
   if (branch) where.branch = { contains: branch };
-  if (minCgpa) where.cgpa = { gte: parseFloat(minCgpa) };
+  if (minCgpa !== undefined) where.cgpa = { gte: minCgpa };
 
-  const [students, total] = await Promise.all([
-    prisma.student.findMany({ where, skip, take: parseInt(limit), orderBy: { createdAt: 'desc' } }),
-    prisma.student.count({ where }),
-  ]);
-
-  let result = students.map((s) => ({
+  const shape = (s) => ({
     ...s,
     skills: JSON.parse(s.skills),
     preferences: JSON.parse(s.preferences),
     profileCompleteness: computeCompleteness(s),
-  }));
+  });
 
-  // Filter by skills in application layer (SQLite doesn't support JSON array queries)
-  if (skills) {
-    const requiredSkills = skills.split(',').map((s) => s.trim().toLowerCase());
-    result = result.filter((student) => {
-      const studentSkills = student.skills.map((s) => s.toLowerCase());
-      return requiredSkills.every((skill) => studentSkills.includes(skill));
-    });
+  if (!skills) {
+    const [students, total] = await Promise.all([
+      prisma.student.findMany({ where, skip, take: limit, orderBy: { createdAt: 'desc' } }),
+      prisma.student.count({ where }),
+    ]);
+    return { students: students.map(shape), total, page, limit };
   }
 
-  return { students: result, total: skills ? result.length : total, page, limit };
+  // Skills live in a JSON string column (SQLite has no JSON array queries), so filter
+  // the whole candidate set first, then paginate — keeps total and pages correct.
+  const requiredSkills = skills.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const all = (await prisma.student.findMany({ where, orderBy: { createdAt: 'desc' } })).map(shape);
+  const matched = all.filter((student) => {
+    const studentSkills = student.skills.map((s) => s.toLowerCase().trim());
+    return requiredSkills.every((skill) => studentSkills.includes(skill));
+  });
+  return { students: matched.slice(skip, skip + limit), total: matched.length, page, limit };
 };
 
 /**
@@ -141,6 +146,21 @@ const remove = async (userId, ipAddress) => {
   const student = await prisma.student.findUnique({ where: { userId } });
   if (!student || student.deletedAt) throw ApiError.notFound('Student profile not found');
 
+  // Loaded here to keep the module graph acyclic (matching → student).
+  const { releaseApplication, OPEN_STATUSES } = require('../application/application.service');
+
+  // One transaction: withdraw every open application (freeing seats and reopening
+  // capacity-closed roles), then soft-delete the account and profile.
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    const open = await tx.application.findMany({
+      where: { studentId: student.id, status: { in: OPEN_STATUSES } },
+    });
+    for (const application of open) await releaseApplication(tx, application);
+    await tx.student.update({ where: { id: student.id }, data: { deletedAt: now } });
+    await tx.user.update({ where: { id: userId }, data: { deletedAt: now, refreshToken: null } });
+  });
+
   await createAuditLog({
     userId,
     action: 'DELETE',
@@ -148,16 +168,6 @@ const remove = async (userId, ipAddress) => {
     entityId: student.id,
     before: student,
     ipAddress,
-  });
-
-  await prisma.user.update({
-    where: { id: userId },
-    data: { deletedAt: new Date() },
-  });
-  
-  await prisma.student.update({
-    where: { id: student.id },
-    data: { deletedAt: new Date() },
   });
 };
 
@@ -167,7 +177,7 @@ const remove = async (userId, ipAddress) => {
  * To avoid spam, limits reminders to at most once per 24 hours per user.
  */
 const checkAndNotifyIncompleteProfiles = async () => {
-  const students = await prisma.student.findMany();
+  const students = await prisma.student.findMany({ where: { deletedAt: null } });
   
   const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 

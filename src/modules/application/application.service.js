@@ -1,15 +1,56 @@
 const prisma = require('../../config/database');
 const ApiError = require('../../utils/ApiError');
-const { JOB_STATUS, APPLICATION_STATUS, APPLICATION_TRANSITIONS } = require('../../utils/constants');
+const {
+  JOB_STATUS, APPLICATION_STATUS, APPLICATION_TRANSITIONS, CLOSED_REASON,
+} = require('../../utils/constants');
 const { createAuditLog } = require('../../middleware/auditLog');
+const { notify } = require('../notification/notification.service');
+
+const { isPast } = require('../../utils/jobFilters');
+
+// What a student reads when a company moves their application.
+const STATUS_MESSAGE = {
+  UNDER_REVIEW: (title) => `Your application for "${title}" is now under review.`,
+  SHORTLISTED: (title) => `You've been shortlisted for "${title}".`,
+  ACCEPTED: (title) => `Your application for "${title}" was accepted. Congratulations!`,
+  REJECTED: (title) => `Your application for "${title}" was not taken forward.`,
+};
+
+const OPEN_STATUSES = [APPLICATION_STATUS.SUBMITTED, APPLICATION_STATUS.UNDER_REVIEW, APPLICATION_STATUS.SHORTLISTED];
 
 /**
- * Create notification helper.
+ * Withdraw one application inside a transaction: mark it WITHDRAWN, give its seat
+ * back, and reopen the job only if the system closed it for capacity and the
+ * deadline hasn't passed (manual and deadline closures are final).
  */
-const notify = async (userId, type, title, message, metadata = {}) => {
-  await prisma.notification.create({
-    data: { userId, type, title, message, metadata: JSON.stringify(metadata) },
+const releaseApplication = async (tx, application) => {
+  // Conditional on the status we read: if the company decided in the meantime,
+  // nothing changes and the transaction rolls back with a 409.
+  const { count } = await tx.application.updateMany({
+    where: { id: application.id, status: application.status },
+    data: { status: APPLICATION_STATUS.WITHDRAWN },
   });
+  if (count === 0) {
+    throw ApiError.conflict('This application changed while you were withdrawing it. Refresh and try again.');
+  }
+  const updated = await tx.application.findUnique({ where: { id: application.id } });
+  const job = await tx.job.update({
+    where: { id: application.jobId },
+    data: { currentApplicants: { decrement: 1 } },
+  });
+  if (
+    job.status === JOB_STATUS.CLOSED
+    && job.closedReason === CLOSED_REASON.CAPACITY
+    && !job.deletedAt
+    && !isPast(job.deadline)
+    && job.maxApplicants && job.currentApplicants < job.maxApplicants
+  ) {
+    await tx.job.update({
+      where: { id: application.jobId },
+      data: { status: JOB_STATUS.ACTIVE, closedReason: null },
+    });
+  }
+  return updated;
 };
 
 /**
@@ -23,25 +64,30 @@ const apply = async (userId, jobId, data, ipAddress) => {
   const student = await prisma.student.findUnique({ where: { userId } });
   if (!student) throw ApiError.notFound('Student profile not found. Create your profile first.');
 
-  // Use transaction for concurrency safety
-  const application = await prisma.$transaction(async (tx) => {
-    const job = await tx.job.findUnique({ where: { id: jobId } });
-    if (!job) throw ApiError.notFound('Job not found');
+  // Use transaction for concurrency safety. A closure decided here (deadline passed,
+  // seats full) must survive, so the transaction returns { rejected } instead of
+  // throwing (a throw would roll the closure back); the error is raised after commit.
+  const outcome = await prisma.$transaction(async (tx) => {
+    const job = await tx.job.findUnique({ where: { id: jobId }, include: { company: { select: { deletedAt: true } } } });
+    if (!job || job.deletedAt || job.company.deletedAt) throw ApiError.notFound('Job not found');
     if (job.status !== JOB_STATUS.ACTIVE) {
       throw ApiError.badRequest(`Cannot apply to a ${job.status.toLowerCase()} job. Only active jobs accept applications.`);
     }
 
-    // Check deadline
-    if (job.deadline && new Date() > new Date(job.deadline)) {
-      // Auto-close expired job
-      await tx.job.update({ where: { id: jobId }, data: { status: JOB_STATUS.CLOSED } });
-      throw ApiError.badRequest('This job listing has expired');
+    if (isPast(job.deadline)) {
+      await tx.job.update({
+        where: { id: jobId },
+        data: { status: JOB_STATUS.CLOSED, closedReason: CLOSED_REASON.DEADLINE },
+      });
+      return { rejected: 'This job listing has expired' };
     }
 
-    // Check max applicants
     if (job.maxApplicants && job.currentApplicants >= job.maxApplicants) {
-      await tx.job.update({ where: { id: jobId }, data: { status: JOB_STATUS.CLOSED } });
-      throw ApiError.badRequest('This job has reached its maximum number of applicants');
+      await tx.job.update({
+        where: { id: jobId },
+        data: { status: JOB_STATUS.CLOSED, closedReason: CLOSED_REASON.CAPACITY },
+      });
+      return { rejected: 'This job has reached its maximum number of applicants' };
     }
 
     // Check for duplicate (handled by unique constraint, but give better error)
@@ -71,11 +117,17 @@ const apply = async (userId, jobId, data, ipAddress) => {
 
     // Auto-close if max reached after this application
     if (updatedJob.maxApplicants && updatedJob.currentApplicants >= updatedJob.maxApplicants) {
-      await tx.job.update({ where: { id: jobId }, data: { status: JOB_STATUS.CLOSED } });
+      await tx.job.update({
+        where: { id: jobId },
+        data: { status: JOB_STATUS.CLOSED, closedReason: CLOSED_REASON.CAPACITY },
+      });
     }
 
-    return app;
+    return { application: app };
   });
+
+  if (outcome.rejected) throw ApiError.badRequest(outcome.rejected);
+  const { application } = outcome;
 
   // Audit log
   await createAuditLog({
@@ -122,26 +174,7 @@ const withdraw = async (userId, applicationId, ipAddress) => {
     }
 
     const before = { ...application };
-
-    // Withdraw and decrement count
-    const updated = await tx.application.update({
-      where: { id: applicationId },
-      data: { status: APPLICATION_STATUS.WITHDRAWN },
-    });
-
-    const job = await tx.job.update({
-      where: { id: application.jobId },
-      data: { currentApplicants: { decrement: 1 } },
-    });
-
-    // Auto-reopen if job was closed due to max applicants and now has room
-    if (job.status === JOB_STATUS.CLOSED && job.maxApplicants && job.currentApplicants < job.maxApplicants) {
-      await tx.job.update({
-        where: { id: application.jobId },
-        data: { status: JOB_STATUS.ACTIVE },
-      });
-    }
-
+    const updated = await releaseApplication(tx, application);
     return { updated, before };
   });
 
@@ -179,10 +212,16 @@ const updateStatus = async (userId, applicationId, newStatus, ipAddress) => {
   }
 
   const before = { status: application.status };
-  const updated = await prisma.application.update({
-    where: { id: applicationId },
+  // Only move from the status we validated against: a withdrawal or another
+  // reviewer landing first makes this a 409 instead of overwriting it.
+  const { count } = await prisma.application.updateMany({
+    where: { id: applicationId, status: application.status },
     data: { status: newStatus },
   });
+  if (count === 0) {
+    throw ApiError.conflict('This application changed before your update landed. Refresh and try again.');
+  }
+  const updated = await prisma.application.findUnique({ where: { id: applicationId } });
 
   await createAuditLog({
     userId, action: 'UPDATE', entity: 'Application', entityId: applicationId,
@@ -194,7 +233,7 @@ const updateStatus = async (userId, applicationId, newStatus, ipAddress) => {
     application.student.userId,
     newStatus === APPLICATION_STATUS.SHORTLISTED ? 'SHORTLISTED' : 'APPLICATION_STATUS',
     'Application Status Updated',
-    `Your application for "${application.job.title}" has been updated to ${newStatus}`,
+    STATUS_MESSAGE[newStatus](application.job.title),
     { jobId: application.jobId, applicationId, status: newStatus }
   );
 
@@ -235,7 +274,7 @@ const getStudentApplications = async (userId, { page = 1, limit = 20, status }) 
 
   const [applications, total] = await Promise.all([
     prisma.application.findMany({
-      where, skip, take: parseInt(limit),
+      where, skip, take: limit,
       orderBy: { appliedAt: 'desc' },
       include: {
         job: {
@@ -266,7 +305,7 @@ const getJobApplications = async (userId, jobId, { page = 1, limit = 20, status 
 
   const [applications, total] = await Promise.all([
     prisma.application.findMany({
-      where, skip, take: parseInt(limit),
+      where, skip, take: limit,
       orderBy: { appliedAt: 'desc' },
       include: {
         student: { select: { id: true, name: true, college: true, skills: true, cgpa: true, location: true } },
@@ -308,13 +347,17 @@ const getById = async (userId, applicationId, role) => {
     throw ApiError.forbidden('You can only view applications for your own jobs');
   }
 
+  // userIds were needed for the access check above; they don't leave the server.
+  const { userId: companyUserId, ...company } = application.job.company;
+  const { userId: studentUserId, ...student } = application.student;
   return {
     ...application,
-    student: application.student ? { ...application.student, skills: JSON.parse(application.student.skills) } : null,
+    job: { ...application.job, company },
+    student: { ...student, skills: JSON.parse(student.skills) },
   };
 };
 
 module.exports = {
-  apply, withdraw, updateStatus, bulkUpdateStatus,
+  apply, withdraw, updateStatus, bulkUpdateStatus, releaseApplication, OPEN_STATUSES,
   getStudentApplications, getJobApplications, getById,
 };

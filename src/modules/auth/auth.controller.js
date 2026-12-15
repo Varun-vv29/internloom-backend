@@ -12,6 +12,11 @@ const verifyOtp = catchAsync(async (req, res) => {
   return ApiResponse.success(res, 'Email verified successfully', result);
 });
 
+const resendOtp = catchAsync(async (req, res) => {
+  const result = await authService.resendOtp(req.body);
+  return ApiResponse.success(res, result.message, result);
+});
+
 const login = catchAsync(async (req, res) => {
   const result = await authService.login(req.body, req.ip);
   return ApiResponse.success(res, 'Login successful', result);
@@ -32,4 +37,4 @@ const getMe = catchAsync(async (req, res) => {
   return ApiResponse.success(res, 'User profile retrieved', user);
 });
 
-module.exports = { register, verifyOtp, login, refreshToken, logout, getMe };
+module.exports = { register, verifyOtp, resendOtp, login, refreshToken, logout, getMe };

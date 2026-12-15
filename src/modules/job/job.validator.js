@@ -1,5 +1,6 @@
 const Joi = require('joi');
-const { EXPERIENCE_LEVELS } = require('../../utils/constants');
+const { EXPERIENCE_LEVELS, JOB_STATUS } = require('../../utils/constants');
+const { listQuery } = require('../../utils/pagination');
 
 const createJobSchema = Joi.object({
   title: Joi.string().min(3).max(200).required(),
@@ -24,7 +25,7 @@ const updateJobSchema = Joi.object({
   location: Joi.string().max(200).allow(null, ''),
   isRemote: Joi.boolean(),
   stipend: Joi.number().min(0).allow(null),
-  deadline: Joi.date().iso().allow(null),
+  deadline: Joi.date().iso().greater('now').allow(null),
   maxApplicants: Joi.number().integer().min(1).allow(null),
 }).min(1);
 
@@ -32,4 +33,18 @@ const updateJobStatusSchema = Joi.object({
   status: Joi.string().valid('DRAFT', 'ACTIVE', 'CLOSED').required(),
 });
 
-module.exports = { createJobSchema, updateJobSchema, updateJobStatusSchema };
+// Public browsing: drafts are private, so only live and closed roles can be listed.
+const listJobsQuery = listQuery({
+  status: Joi.string().valid(JOB_STATUS.ACTIVE, JOB_STATUS.CLOSED),
+  location: Joi.string().max(200),
+  isRemote: Joi.boolean(),
+  experienceLevel: Joi.string().valid(...EXPERIENCE_LEVELS),
+  minStipend: Joi.number().min(0),
+  search: Joi.string().trim().max(100).allow(''),
+});
+
+const myJobsQuery = listQuery({
+  status: Joi.string().valid(...Object.values(JOB_STATUS)),
+});
+
+module.exports = { createJobSchema, updateJobSchema, updateJobStatusSchema, listJobsQuery, myJobsQuery };

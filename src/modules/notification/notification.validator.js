@@ -1,10 +1,9 @@
 const Joi = require('joi');
+const { listQuery } = require('../../utils/pagination');
 
-const listNotificationsSchema = Joi.object({
-  page: Joi.number().integer().min(1).default(1),
-  limit: Joi.number().integer().min(1).max(100).default(20),
+const listNotificationsSchema = listQuery({
   type: Joi.string().valid('APPLICATION_STATUS', 'NEW_MATCH', 'SHORTLISTED', 'PROFILE_REMINDER', 'JOB_CLOSED'),
-  isRead: Joi.string().valid('true', 'false'),
+  isRead: Joi.boolean(),
 });
 
 const bulkMarkReadSchema = Joi.object({

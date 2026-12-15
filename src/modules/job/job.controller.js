@@ -8,7 +8,7 @@ const create = catchAsync(async (req, res) => {
 });
 
 const getById = catchAsync(async (req, res) => {
-  const job = await jobService.getById(req.params.id);
+  const job = await jobService.getById(req.params.id, req.user);
   return ApiResponse.success(res, 'Job retrieved', job);
 });
 

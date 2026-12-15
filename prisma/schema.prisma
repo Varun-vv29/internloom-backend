@@ -29,6 +29,7 @@ model User {
   isVerified    Boolean  @default(false)
   otpCode       String?  // 6-digit OTP for email verification
   otpExpiresAt  DateTime?
+  otpAttempts   Int      @default(0) // wrong OTP guesses; OTP is cleared at 5
   refreshToken  String?  // Stored hashed refresh token
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -115,6 +116,7 @@ model Job {
   maxApplicants   Int?
   currentApplicants Int    @default(0)
   status          String   @default("DRAFT") // DRAFT | ACTIVE | CLOSED
+  closedReason    String?  // MANUAL | CAPACITY | DEADLINE (null unless CLOSED)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   deletedAt       DateTime?

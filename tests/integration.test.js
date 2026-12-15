@@ -1,5 +1,5 @@
 const request = require('supertest');
-const { app, prisma, setupTestData, loginAs } = require('./setup');
+const { app, prisma, setupTestData, loginAs, registerVerified } = require('./setup');
 
 describe('Job Lifecycle & Applications', () => {
   let testData;
@@ -116,8 +116,7 @@ describe('Job Lifecycle & Applications', () => {
 
     it('should prevent other companies from modifying jobs', async () => {
       // Register another company
-      await request(app).post('/api/auth/register')
-        .send({ email: 'other@company.com', password: 'Password123', role: 'COMPANY', name: 'Other' });
+      await registerVerified(request(app), { email: 'other@company.com', role: 'COMPANY', name: 'Other' });
       const otherLogin = await loginAs(request(app), 'other@company.com');
 
       const res = await request(app)
@@ -221,8 +220,7 @@ describe('Job Lifecycle & Applications', () => {
 
     it('should support bulk status updates', async () => {
       // Create new student and apply
-      await request(app).post('/api/auth/register')
-        .send({ email: 'bulk@test.com', password: 'Password123', role: 'STUDENT', name: 'Bulk' });
+      await registerVerified(request(app), { email: 'bulk@test.com', role: 'STUDENT', name: 'Bulk' });
       const bulkLogin = await loginAs(request(app), 'bulk@test.com');
 
       // Update student profile with skills

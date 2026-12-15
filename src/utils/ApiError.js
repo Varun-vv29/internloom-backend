@@ -20,8 +20,10 @@ class ApiError extends Error {
     return new ApiError(401, message);
   }
 
-  static forbidden(message = 'Forbidden') {
-    return new ApiError(403, message);
+  static forbidden(message = 'Forbidden', code) {
+    const err = new ApiError(403, message);
+    if (code) err.code = code;
+    return err;
   }
 
   static notFound(message = 'Resource not found') {

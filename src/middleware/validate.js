@@ -29,4 +29,16 @@ const validate = (schema, property = 'body') => {
   };
 };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * router.param handler: rejects a malformed id with 400 before any lookup.
+ * Usage: router.param('id', validateUuidParam)
+ */
+const validateUuidParam = (req, res, next, value, name) => {
+  if (!UUID.test(value)) return next(ApiError.badRequest(`Invalid ${name}: expected a UUID`));
+  return next();
+};
+
 module.exports = validate;
+module.exports.validateUuidParam = validateUuidParam;
