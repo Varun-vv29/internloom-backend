@@ -170,7 +170,9 @@ docker run -d -p 3000:3000 -v internloom-data:/data \
 
 On boot the container applies pending migrations, then starts the server. Docker's health check calls `/api/health`, which also checks the database.
 
-**Without Docker** (Railway, Render, a VM): build with `npm install && npm run build`, start with `npm start` (it runs `prisma migrate deploy` first), and point `DATABASE_URL` at a file on a persistent disk, e.g. `file:/data/internloom.db`. Node 20 or newer.
+**Render:** the repo has a Blueprint (`render.yaml`). Open https://dashboard.render.com/blueprint/new, pick this repo and apply. It builds the Dockerfile and generates the JWT secrets. The free plan has no disk, so data resets on each restart and the demo accounts are reloaded.
+
+**Without Docker** (Railway, a VM): build with `npm install && npm run build`, start with `npm start` (it runs `prisma migrate deploy` first), and point `DATABASE_URL` at a file on a persistent disk, e.g. `file:/data/internloom.db`. Node 20 or newer.
 
 ### Production settings
 

@@ -1,0 +1,32 @@
+# Render Blueprint: one web service built from the Dockerfile.
+# Create it at https://dashboard.render.com/blueprint/new and pick this repo.
+#
+# The free plan has no persistent disk, so the SQLite database resets whenever the
+# service restarts or redeploys; SEED_DEMO reloads the demo accounts each time.
+# To keep data, switch to a paid plan and uncomment the disk below.
+services:
+  - type: web
+    name: internloom
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /api/health
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: TRUST_PROXY
+        value: "1"
+      # Demo mode: show verification codes on screen and load the demo accounts.
+      # For real emails, add SMTP_URL and MAIL_FROM in the dashboard and set EXPOSE_OTP=false.
+      - key: EXPOSE_OTP
+        value: "true"
+      - key: SEED_DEMO
+        value: "true"
+    # disk:
+    #   name: data
+    #   mountPath: /data
+    #   sizeGB: 1
