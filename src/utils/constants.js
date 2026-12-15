@@ -15,6 +15,13 @@ const JOB_STATUS = {
   CLOSED: 'CLOSED',
 };
 
+// Why a job is CLOSED. Only CAPACITY closures may be reopened (by the system, on withdrawal).
+const CLOSED_REASON = {
+  MANUAL: 'MANUAL',
+  CAPACITY: 'CAPACITY',
+  DEADLINE: 'DEADLINE',
+};
+
 // Valid job status transitions (state machine)
 const JOB_TRANSITIONS = {
   DRAFT: ['ACTIVE'],        // Draft can only go to Active
@@ -56,6 +63,7 @@ module.exports = {
   ROLES,
   JOB_STATUS,
   JOB_TRANSITIONS,
+  CLOSED_REASON,
   APPLICATION_STATUS,
   APPLICATION_TRANSITIONS,
   NOTIFICATION_TYPES,

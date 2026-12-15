@@ -1,21 +1,32 @@
 const rateLimit = require('express-rate-limit');
 const env = require('../config/env');
 
+const message = (text) => ({ success: false, message: text, data: null });
+
 /**
- * Global rate limiter — Bonus Feature A.
- * Limits each IP to RATE_LIMIT_MAX_REQUESTS per RATE_LIMIT_WINDOW_MS.
- * Returns 429 Too Many Requests when exceeded.
+ * Global rate limiter (Bonus A): RATE_LIMIT_MAX_REQUESTS per RATE_LIMIT_WINDOW_MS per IP.
+ * Disabled under NODE_ENV=test so suites can make many requests.
  */
 const rateLimiter = rateLimit({
   windowMs: env.rateLimit.windowMs,
   max: env.rateLimit.maxRequests,
-  standardHeaders: true,     // Return rate limit info in `RateLimit-*` headers
-  legacyHeaders: false,      // Disable `X-RateLimit-*` headers
-  message: {
-    success: false,
-    message: 'Too many requests from this IP, please try again later',
-    data: null,
-  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => env.isTest,
+  message: message('Too many requests from this IP, please try again later'),
+});
+
+/**
+ * Stricter limiter for credential and OTP endpoints: AUTH_RATE_LIMIT_MAX per window per IP.
+ */
+const authLimiter = rateLimit({
+  windowMs: env.rateLimit.windowMs,
+  max: env.rateLimit.authMax,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => env.isTest,
+  message: message('Too many sign-in attempts. Wait a minute and try again'),
 });
 
 module.exports = rateLimiter;
+module.exports.authLimiter = authLimiter;

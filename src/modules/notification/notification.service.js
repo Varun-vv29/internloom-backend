@@ -2,17 +2,24 @@ const prisma = require('../../config/database');
 const ApiError = require('../../utils/ApiError');
 
 /**
+ * Create a notification. metadata is stored as a JSON string.
+ */
+const notify = (userId, type, title, message, metadata = {}, client = prisma) => client.notification.create({
+  data: { userId, type, title, message, metadata: JSON.stringify(metadata) },
+});
+
+/**
  * List notifications for authenticated user with pagination and filters.
  */
 const list = async (userId, { page = 1, limit = 20, type, isRead }) => {
   const skip = (page - 1) * limit;
   const where = { userId };
   if (type) where.type = type;
-  if (isRead !== undefined) where.isRead = isRead === 'true';
+  if (isRead !== undefined) where.isRead = isRead;
 
   const [notifications, total, unreadCount] = await Promise.all([
     prisma.notification.findMany({
-      where, skip, take: parseInt(limit),
+      where, skip, take: limit,
       orderBy: { createdAt: 'desc' },
     }),
     prisma.notification.count({ where }),
@@ -68,4 +75,4 @@ const markAllAsRead = async (userId) => {
   return { updated: result.count };
 };
 
-module.exports = { list, markAsRead, bulkMarkAsRead, markAllAsRead };
+module.exports = { notify, list, markAsRead, bulkMarkAsRead, markAllAsRead };

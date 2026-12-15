@@ -11,7 +11,8 @@ const logger = winston.createLogger({
   transports: [
     new winston.transports.Console({
       format: winston.format.combine(
-        winston.format.colorize(),
+        // Colour codes only for a terminal; hosting log viewers show them as noise.
+        ...(process.stdout.isTTY ? [winston.format.colorize()] : []),
         winston.format.printf(({ timestamp, level, message, ...meta }) => {
           const metaStr = Object.keys(meta).length > 1 ? ` ${JSON.stringify(meta)}` : '';
           return `${timestamp} [${level}]: ${message}${metaStr}`;

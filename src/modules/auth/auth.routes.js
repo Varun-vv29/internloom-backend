@@ -3,12 +3,17 @@ const router = express.Router();
 const authController = require('./auth.controller');
 const validate = require('../../middleware/validate');
 const { authenticate } = require('../../middleware/auth');
-const { registerSchema, loginSchema, verifyOtpSchema, refreshTokenSchema } = require('./auth.validator');
+const { authLimiter } = require('../../middleware/rateLimiter');
+const {
+  registerSchema, loginSchema, verifyOtpSchema, resendOtpSchema, refreshTokenSchema,
+} = require('./auth.validator');
 
 // Public routes
-router.post('/register', validate(registerSchema), authController.register);
-router.post('/login', validate(loginSchema), authController.login);
-router.post('/verify-otp', validate(verifyOtpSchema), authController.verifyOtp);
+// Public routes (brute-force sensitive ones get the stricter limiter)
+router.post('/register', authLimiter, validate(registerSchema), authController.register);
+router.post('/login', authLimiter, validate(loginSchema), authController.login);
+router.post('/verify-otp', authLimiter, validate(verifyOtpSchema), authController.verifyOtp);
+router.post('/resend-otp', authLimiter, validate(resendOtpSchema), authController.resendOtp);
 router.post('/refresh-token', validate(refreshTokenSchema), authController.refreshToken);
 
 // Protected routes

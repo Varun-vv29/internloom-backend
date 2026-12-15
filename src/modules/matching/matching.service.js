@@ -1,7 +1,7 @@
 const prisma = require('../../config/database');
 const ApiError = require('../../utils/ApiError');
-const { JOB_STATUS } = require('../../utils/constants');
 const { computeCompleteness } = require('../student/student.service');
+const { openJobWhere } = require('../../utils/jobFilters');
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -173,11 +173,11 @@ const computeMatchScore = (student, job) => {
  */
 const matchJobsForStudent = async (userId, { page = 1, limit = 20 }) => {
   const student = await prisma.student.findUnique({ where: { userId } });
-  if (!student) throw ApiError.notFound('Student profile not found');
+  if (!student || student.deletedAt) throw ApiError.notFound('Student profile not found');
 
-  // Fetch all active jobs
+  // Open jobs only: ACTIVE, not deleted, deadline not passed
   const jobs = await prisma.job.findMany({
-    where: { status: JOB_STATUS.ACTIVE },
+    where: openJobWhere(),
     include: {
       company: { select: { id: true, name: true, industry: true, location: true, logoUrl: true } },
     },
@@ -198,7 +198,7 @@ const matchJobsForStudent = async (userId, { page = 1, limit = 20 }) => {
 
   // Paginate
   const start = (page - 1) * limit;
-  const paginated = scored.slice(start, start + parseInt(limit));
+  const paginated = scored.slice(start, start + limit);
 
   const completeness = computeCompleteness(student);
   const warning = completeness < 80 
@@ -217,11 +217,11 @@ const matchCandidatesForJob = async (userId, jobId, { page = 1, limit = 20 }) =>
   if (!company) throw ApiError.notFound('Company profile not found');
 
   const job = await prisma.job.findUnique({ where: { id: jobId } });
-  if (!job) throw ApiError.notFound('Job not found');
+  if (!job || job.deletedAt) throw ApiError.notFound('Job not found');
   if (job.companyId !== company.id) throw ApiError.forbidden('You can only view matches for your own jobs');
 
-  // Fetch all students
-  const students = await prisma.student.findMany();
+  // Every student who has not deleted their profile
+  const students = await prisma.student.findMany({ where: { deletedAt: null } });
 
   // Score each student against the job
   const scored = students.map((student) => {
@@ -242,7 +242,7 @@ const matchCandidatesForJob = async (userId, jobId, { page = 1, limit = 20 }) =>
 
   // Paginate
   const start = (page - 1) * limit;
-  const paginated = scored.slice(start, start + parseInt(limit));
+  const paginated = scored.slice(start, start + limit);
 
   return { matches: paginated, total: scored.length, page, limit };
 };

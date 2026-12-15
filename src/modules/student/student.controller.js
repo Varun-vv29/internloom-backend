@@ -8,7 +8,7 @@ const getMyProfile = catchAsync(async (req, res) => {
 });
 
 const getById = catchAsync(async (req, res) => {
-  const student = await studentService.getById(req.params.id);
+  const student = await studentService.getById(req.params.id, req.user);
   return ApiResponse.success(res, 'Student profile retrieved', student);
 });
 

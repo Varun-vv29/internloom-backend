@@ -1,5 +1,6 @@
 const Joi = require('joi');
 const { APPLICATION_STATUS } = require('../../utils/constants');
+const { listQuery } = require('../../utils/pagination');
 
 const applySchema = Joi.object({
   coverLetter: Joi.string().max(2000).allow(null, ''),
@@ -24,4 +25,8 @@ const bulkUpdateStatusSchema = Joi.object({
   ).required(),
 });
 
-module.exports = { applySchema, updateStatusSchema, bulkUpdateStatusSchema };
+const listApplicationsQuery = listQuery({
+  status: Joi.string().valid(...Object.values(APPLICATION_STATUS)),
+});
+
+module.exports = { applySchema, updateStatusSchema, bulkUpdateStatusSchema, listApplicationsQuery };

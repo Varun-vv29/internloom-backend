@@ -176,4 +176,59 @@ describe('Auth Module', () => {
       expect(res.status).toBe(200);
     });
   });
+
+  describe('Auth hardening', () => {
+    const register = (email) => request(app)
+      .post('/api/auth/register')
+      .send({ email, password: 'Password123', role: 'STUDENT', name: 'Otp Person' });
+
+    it('resend-otp issues a new code and the old code stops working', async () => {
+      const first = await register('resend@test.com');
+      const oldOtp = first.body.data.otp;
+
+      const res = await request(app).post('/api/auth/resend-otp').send({ email: 'resend@test.com' });
+      expect(res.status).toBe(200);
+      expect(res.body.data.otp).toMatch(/^\d{6}$/);
+
+      if (res.body.data.otp !== oldOtp) {
+        const stale = await request(app).post('/api/auth/verify-otp').send({ email: 'resend@test.com', otp: oldOtp });
+        expect(stale.status).toBe(400);
+      }
+      const ok = await request(app).post('/api/auth/verify-otp').send({ email: 'resend@test.com', otp: res.body.data.otp });
+      expect(ok.status).toBe(200);
+    });
+
+    it('resend-otp refuses an already verified user', async () => {
+      const res = await request(app).post('/api/auth/resend-otp').send({ email: 'teststudent@test.com' });
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe('Email is already verified');
+    });
+
+    it('locks the OTP after 5 wrong attempts', async () => {
+      const reg = await register('bruteforce@test.com');
+      const otp = reg.body.data.otp;
+      const wrong = otp === '000000' ? '111111' : '000000';
+      for (let i = 0; i < 5; i += 1) {
+        await request(app).post('/api/auth/verify-otp').send({ email: 'bruteforce@test.com', otp: wrong });
+      }
+      const res = await request(app).post('/api/auth/verify-otp').send({ email: 'bruteforce@test.com', otp });
+      expect(res.status).toBe(400);
+      expect(res.body.message).toMatch(/request a new one/);
+    });
+
+    it('/auth/me returns parsed skills and preferences', async () => {
+      const { accessToken } = await loginAs(request(app), 'teststudent@test.com');
+      const res = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${accessToken}`);
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body.data.student.skills)).toBe(true);
+      expect(typeof res.body.data.student.preferences).toBe('object');
+    });
+
+    it('rejects login for a soft-deleted user', async () => {
+      await register('gone@test.com');
+      await prisma.user.update({ where: { email: 'gone@test.com' }, data: { deletedAt: new Date() } });
+      const res = await request(app).post('/api/auth/login').send({ email: 'gone@test.com', password: 'Password123' });
+      expect(res.status).toBe(401);
+    });
+  });
 });

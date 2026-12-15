@@ -21,12 +21,13 @@ const authenticate = async (req, res, next) => {
 
     const user = await prisma.user.findUnique({
       where: { id: decoded.userId },
-      select: { id: true, email: true, role: true, isVerified: true },
+      select: { id: true, email: true, role: true, isVerified: true, deletedAt: true },
     });
 
-    if (!user) {
+    if (!user || user.deletedAt) {
       throw ApiError.unauthorized('User not found');
     }
+    delete user.deletedAt;
 
     req.user = user;
     next();

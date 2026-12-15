@@ -12,6 +12,20 @@ const errorHandler = (err, req, res, next) => {
   let message = err.message || 'Internal server error';
   let errors = err.errors || [];
 
+  // Body parser: malformed JSON
+  if (err.type === 'entity.parse.failed') {
+    statusCode = 400;
+    message = 'Malformed JSON in request body';
+    errors = [];
+  }
+
+  // Body parser: payload too large
+  if (err.type === 'entity.too.large') {
+    statusCode = 413;
+    message = 'Request body is too large';
+    errors = [];
+  }
+
   // Prisma known errors
   if (err.code === 'P2002') {
     statusCode = 409;
@@ -38,6 +52,7 @@ const errorHandler = (err, req, res, next) => {
   res.status(statusCode).json({
     success: false,
     message,
+    ...(typeof err.code === 'string' && /^[A-Z_]+$/.test(err.code) ? { code: err.code } : {}),
     errors: errors.length > 0 ? errors : undefined,
     ...(process.env.NODE_ENV === 'development' && statusCode >= 500 && { stack: err.stack }),
   });

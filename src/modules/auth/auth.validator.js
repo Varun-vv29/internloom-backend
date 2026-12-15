@@ -34,10 +34,15 @@ const loginSchema = Joi.object({
 
 const verifyOtpSchema = Joi.object({
   email: Joi.string().email().required(),
-  otp: Joi.string().length(6).required().messages({
+  otp: Joi.string().pattern(/^\d{6}$/).required().messages({
+    'string.pattern.base': 'OTP must be exactly 6 digits',
     'string.length': 'OTP must be exactly 6 digits',
     'any.required': 'OTP is required',
   }),
+});
+
+const resendOtpSchema = Joi.object({
+  email: Joi.string().email().required(),
 });
 
 const refreshTokenSchema = Joi.object({
@@ -50,5 +55,6 @@ module.exports = {
   registerSchema,
   loginSchema,
   verifyOtpSchema,
+  resendOtpSchema,
   refreshTokenSchema,
 };

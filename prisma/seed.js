@@ -1,9 +1,7 @@
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcrypt');
 
-const prisma = new PrismaClient();
-
-async function main() {
+async function seed(prisma) {
   console.log('🌱 Seeding database...');
 
   // Clear existing data
@@ -285,11 +283,23 @@ async function main() {
   console.log('  Companies: hr@techcorp.com, hr@finova.com');
 }
 
-main()
-  .catch((e) => {
-    console.error('❌ Seeding failed:', e);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+/** Load the demo data only into a database with no users. Returns true when it seeded. */
+async function seedIfEmpty(prisma) {
+  if ((await prisma.user.count()) > 0) return false;
+  await seed(prisma);
+  return true;
+}
+
+module.exports = { seed, seedIfEmpty };
+
+if (require.main === module) {
+  const prisma = new PrismaClient();
+  seed(prisma)
+    .catch((e) => {
+      console.error('❌ Seeding failed:', e);
+      process.exit(1);
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+}

@@ -5,3 +5,7 @@ prisma/dev.db-journal
 coverage/
 *.log
 dist/
+
+prisma/test.db
+prisma/test.db-journal
+.superpowers/
